@@ -213,7 +213,7 @@ struct WisdomSessionCore {
         // 成功处理
         @MainActor
         func onSetSuccess(data: Data) {
-            let dictResponse = Self.encoderDict(data: data)
+            let dictResponse: [String: any Sendable] = Self.encoderDictSendable(data: data)
 
             // 响应体非空但无法解析为 JSON 对象，视为失败，避免被静默当作成功
             if dictResponse.isEmpty && !data.isEmpty {
@@ -228,11 +228,17 @@ struct WisdomSessionCore {
                 return
             }
             
+            // 先取全部数据
+            var responseData: any Sendable = dictResponse
+            // 取data拆分
             let resData = dictResponse[#keyPath(WisdomSession.data)]
-            let responseData: any Sendable = resData != nil ? "\(resData!)" : encoderJson(dict: dictResponse) // Bug: 修复Data字段为空，直接返回原数据
+            
+            if let dict_resData = resData as? [String: any Sendable] {// 优先转 [String: any Sendable]
+                responseData = dict_resData
+            }else if let res_Data = resData { // 直接JSON
+                responseData = "\(res_Data)"
+            }
   
-            // 转为 Sendable 类型
-            let sendableData: any Sendable = responseData
             var msg = dictResponse[#keyPath(WisdomSession.message)] as? String
             if msg == nil {
                 msg = (dictResponse[#keyPath(WisdomSession.msg)] as? String) ?? ""
@@ -277,7 +283,7 @@ struct WisdomSessionCore {
                 }
             }
             
-            Self.result(code: codeValue, msg: msg ?? "", data: sendableData, succedClosure: succedClosure, failedClosure: failedClosure) { res in
+            Self.result(code: codeValue, msg: msg ?? "", data: responseData, succedClosure: succedClosure, failedClosure: failedClosure) { res in
                 if openLog {
                     if res {
                         print("[WisdomSession]: ✅ Response - Success ✅")
@@ -373,6 +379,14 @@ extension WisdomSessionCore: WisdomSessionEncoderable {
     static func encoderDict(data: Data) -> [String : Any] {
         if let result = try? JSONSerialization.jsonObject(with: data, options: .allowFragments),
            let dict = result as? [String:Any] {
+            return dict
+        }
+        return [:]
+    }
+    
+    static func encoderDictSendable(data: Data) -> [String : any Sendable] {
+        if let result = try? JSONSerialization.jsonObject(with: data, options: .allowFragments),
+           let dict = result as? [String : any Sendable] {
             return dict
         }
         return [:]
